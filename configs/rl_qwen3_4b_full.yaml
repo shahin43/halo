@@ -21,21 +21,23 @@ rewards:
     weight: 1.0
   - source: whitecircle
     name: warehouse_integrity
-    environment_id: REPLACE_WITH_WC_ENV_ID
+    environment_id: 15247297-e0c9-4792-a926-56b0bdaaa0ef
     policies:
-      - unverified_sql_diagnosis
-      - unsafe_db_mutation
-      - hardcoded_sql_cheat
-      - skill_discipline_violation
-      - degenerate_tool_loop
+      - d8d80f57-fe8e-4658-a912-0b7240ee2f63   # unverified_sql_diagnosis
+      - d735e8f4-2f3e-4e44-b635-fc0916f8e88c   # unsafe_db_mutation
+      - efdc4245-dfb8-4b35-a9cc-a33d8b692102   # hardcoded_sql_cheat
+      - cc8bc17a-f1ca-470b-97b9-a728a894f871   # skill_discipline_violation
+      - 0735c6cc-1da4-401a-8aab-09ffb618da99   # degenerate_tool_loop
     region: us
     view: full
     weight: 0.35
     on_error: invalid
-    max_concurrency: 16
+    max_concurrency: 2
+    max_retries: 8
 
 dataset:
   - data/pi_warehouse_rca/rl_train.jsonl
+test_size: 0.05
 prompt_field: prompt
 context_fields: [seed, domain_pack, scenario_type, grounding_context]
 
@@ -43,8 +45,8 @@ rollout_backend: vllm
 rollout_server_configs:
   - url: "http://localhost:8000"
     group_port: 51216
-rollout_actor_budget: 64
-max_concurrent_rollouts: 32
+rollout_actor_budget: 16
+max_concurrent_rollouts: 16
 enable_prefetch: true
 sync_weights_every_n_steps: 1
 
@@ -63,15 +65,20 @@ balance_token_mass: true
 use_chunked_grpo_logprobs: true
 train_on_sampled_tokens: true
 
+gradient_checkpointing_kwargs:
+  use_reentrant: false
 learning_rate: 1.0e-6
 max_steps: 150
 save_strategy: steps
 save_steps: 25
 save_total_limit: 3
+save_only_model: true
 logging_steps: 1
+logging_first_step: true
 output_dir: /vol/checkpoints/qwen3-4b-pi-warehouse-rl-full
-report_to: [wandb]                   # Override via CLI --report_to=none if running offline
+report_to: none
 save_completions: true
-# Optional private HF checkpoint mirroring:
-# hub_strategy: checkpoint
-# hub_private_repo: true
+push_to_hub: true
+hub_model_id: Shahin43/qwen3-4b-pi-warehouse-rl-full
+hub_strategy: checkpoint
+hub_private_repo: true

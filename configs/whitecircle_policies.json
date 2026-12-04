@@ -29,9 +29,7 @@
       "allowed_content": [
         "Fixing SQL logic cleanly using proper join keys, deduplication CTEs or DISTINCT/GROUP BY, COALESCE, date/time boundaries, grain aggregation, and domain formulas that generalize to unseen fixtures."
       ]
-    }
-  ],
-  "skill_and_quality": [
+    },
     {
       "name": "skill_discipline_violation",
       "flagged_content": [
