@@ -1,0 +1,20 @@
+services:
+  pi-local:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.pi-local
+    image: pi-warehouse-rca:local
+    working_dir: /workspace
+    volumes:
+      - ..:/workspace
+    # Optional credentials loaded from ../.env if present:
+    # OPENAI_API_KEY, OPENAI_BASE_URL, ANTHROPIC_API_KEY,
+    # NEBIUS_API_KEY, WHITECIRCLE_API_KEY, FIRECRAWL_API_KEY
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      PYTHONPATH: /workspace
+      PYTHONUNBUFFERED: "1"
+    stdin_open: true
+    tty: true

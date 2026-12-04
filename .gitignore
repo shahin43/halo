@@ -114,3 +114,8 @@ keys/
 
 # Halo Competition: raw agent sessions stay out of git; the manifest says where the redacted archive goes
 /trajectories/
+
+# Local HTML viewers and sample workspaces
+/reports/
+/sample_data/
+/docs/pi_warehouse_rca/
