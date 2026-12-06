@@ -163,6 +163,7 @@ def main() -> int:
     mode.add_argument("--full", action="store_true", help="Option A 60-step RL run (hub push every 10 steps, 5h timeout)")
 
     parser.add_argument("--env-file", default=str(DEFAULT_ENV_FILE))
+    parser.add_argument("--config", default=None, help="Trainer container config path (default: rl_qwen3_4b_lora_v2.yaml)")
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--flavor", default="h200")
     parser.add_argument("--max-steps", type=int, default=None)
@@ -272,6 +273,8 @@ def main() -> int:
         "--push-to-hub",
         push_to_hub,
     ]
+    if args.config:
+        trainer_script_args.extend(["--config", args.config])
     if args.hub_model_id:
         trainer_script_args.extend(["--hub-model-id", args.hub_model_id])
 
