@@ -42,6 +42,7 @@ Requires `1` × `H200` GPU (~13 minutes with vLLM on `halo:vllm-0.32.0-1.3.0`; a
 
 **Public Artifacts & Live Demo:**
 - Writeup & Live Pi CLI Demo (`28.5 tok/s` on `1× L4`): https://huggingface.co/spaces/Shahin43/pi-warehouse-rca-v2
+- Interactive Verification Portal (Lovable): https://shahin43-data-agent.lovable.app
 - Final Model (`bf16`): https://huggingface.co/Shahin43/qwen3-4b-pi-warehouse-rl-lora-merged-v2
 - Dataset & Splits: https://huggingface.co/datasets/Shahin43/pi-warehouse-rca-data-v2
 

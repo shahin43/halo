@@ -103,7 +103,7 @@ partner:
     Firecrawl: collected 27 public analytics and data-engineering incident write-ups to model realistic
     stakeholder complaint blueprints and escalation channels on top of our PII-redacted synthetic schemas.
     Lovable: public, no-login interactive competition verification portal, demo showcase, and self-hosting guide.
-  url: ""
+  url: "https://shahin43-data-agent.lovable.app"
   video: "https://huggingface.co/spaces/Shahin43/pi-warehouse-rca-v2/resolve/main/pi_cli_demo.mp4"
 
 # ------------------------------------------------------------------------------------------------------------
