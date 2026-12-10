@@ -13,7 +13,7 @@ partner_tracks:
   - firecrawl
   - lovable
 
-title: "Pi-Warehouse-RCA v2: 4-Teacher Multi-Schema SFT + 100-Step WhiteCircle-Guided Online GRPO on Qwen3-4B"
+title: "Building a Domain-Specific Custom Data Agent from Qwen3-4B via Custom Pi Harness and WhiteCircle-Guided GRPO"
 
 description: >
   We post-trained Qwen/Qwen3-4B inside an untouched 4-tool Pi coding harness (read, write, edit, bash)
@@ -109,7 +109,7 @@ partner:
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
-final_review: false
+final_review: true
 trajectories: []
 builds_on:
   - "https://huggingface.co/Qwen/Qwen3-4B"
@@ -120,11 +120,10 @@ artifacts:
   - "configs/sft_qwen3_4b_lora_v2.yaml"
   - "configs/rl_qwen3_4b_lora_v2.yaml"
   - "configs/rl_qwen3_4b_lora_v2_round2.yaml"
-agents:
-  - {name: "Antigravity", model: "google/gemini-3-pro"}
+agents: []
 notes: >
   Designed as a close-to-production first-pass data-engineering triage benchmark running inside the custom
-  4-tool Pi harness (read, write, edit, bash) over deterministic SQLite warehouse workspaces (warehouse.db,
+  tool Pi harness over deterministic SQLite warehouse workspaces (warehouse.db,
   SHA-256 tamper-locked fixtures, hidden twin verification DB on seed + 999983, and progressive-disclosure
   .pi/skills/ playbooks). Our Layer 1 Data Factory combines redacted in-house warehouse schemas, SQL
   patterns, and escalation styles with public analytics incident write-ups collected via Firecrawl to
