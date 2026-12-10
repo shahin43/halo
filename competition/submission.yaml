@@ -87,7 +87,7 @@ finetune:
     - "baseten: zai-org/GLM-5.4"
   eval_command: "python3 scripts/eval_submission_v2.py --model Shahin43/qwen3-4b-pi-warehouse-rl-lora-merged-v2 --split final_a --seeds 42,43,44 --report_to=none"
   eval_data: "https://huggingface.co/datasets/Shahin43/pi-warehouse-rca-data-v2"
-  post: ""
+  post: "https://x.com/shahin43/status/2130928056344736149"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
