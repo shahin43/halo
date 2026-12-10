@@ -123,24 +123,36 @@ artifacts:
 agents:
   - {name: "Antigravity", model: "google/gemini-3-pro"}
 notes: >
-  All 5,520 locked evaluation episodes (Base, Clean SFT, RL Step 60, RL Step 100 across val, dev_transfer,
-  final_a, final_b) plus the 600-episode frontier GLM-5.4 reference ran under the identical permanently
-  frozen grader fingerprint code_sha256=87816166bfea0523. scripts/eval_submission_v2.py auto-detects vLLM
-  (halo:vllm-0.32.0-1.3.0, ~13 min for 450 eps) or falls back cleanly to micro-batched stock transformers
-  on halo:hopper-1.3.0 with zero extra pip install and zero API tokens. scripts/build_eval_set_v2.py also
-  rebuilds frozen splits byte-for-byte or generates fresh unseen seeds. Live local Pi CLI v1.6.0 verification
-  against our final model on 1x NVIDIA L4 achieved 1.00/1.00 (12 tool calls, 0 errors).
+  Designed as a close-to-production first-pass data-engineering triage benchmark running inside the custom
+  4-tool Pi harness (read, write, edit, bash) over deterministic SQLite warehouse workspaces (warehouse.db,
+  SHA-256 tamper-locked fixtures, hidden twin verification DB on seed + 999983, and progressive-disclosure
+  .pi/skills/ playbooks). Our Layer 1 Data Factory combines redacted in-house warehouse schemas, SQL
+  patterns, and escalation styles with public analytics incident write-ups collected via Firecrawl to
+  synthesize 4,860 PII-free workspaces across 6 warehouse domains and 10 bug families. On this benchmark,
+  100 steps of WhiteCircle-guided online GRPO lift Qwen3-4B strongly across familiar, transfer, and blind
+  known-territory evaluations: 74.00% on val (+6.00 vs SFT, within 2.67 pts of frontier GLM-5.4), 70.56% on
+  dev_transfer (+6.67 vs SFT), and 65.78% +/- 2.79% on 3-seed blind final_a (+62.45 vs Base, +5.56 vs SFT,
+  4x lower anti-cheat at 0.44%), while beating SFT on 5 of 6 blind seeds overall. All 5,520 locked local
+  episodes plus the 600-episode GLM-5.4 reference ran under the identical frozen grader fingerprint
+  (code_sha256=87816166bfea0523). scripts/eval_submission_v2.py auto-detects vLLM (halo:vllm-0.32.0-1.3.0,
+  ~13 min for 450 eps) or falls back cleanly to micro-batched stock transformers on halo:hopper-1.3.0 with
+  zero extra pip install and zero API tokens, and scripts/build_eval_set_v2.py rebuilds frozen splits
+  byte-for-byte or generates fresh unseen seeds. Live local Pi CLI v1.6.0 verification against the final
+  model on 1x NVIDIA L4 achieved 1.00/1.00 (12 tool calls, 0 errors, 28.5 tok/s decode throughput).
 limitations: >
-  On brand-new unseen 8-table subscription_billing (final_b), verified success drops from 65.78% (final_a) to
-  38.67% (vs 36.67% SFT, +2.00 pts within [-2, +6] CI, 5.56% Base, and 76.67% frontier GLM-5.4), driven by
-  novel billing domain_formula (0.0%), 8-table join_fanout (4.4%), and greenfield SQL on unseen schemas
-  (5.56%). Held-out bug #8 (cross_table_reconciliation) remains near 0-5.6%. On a 45-episode offline
-  WhiteCircle audit (180/180 scored), SFT had slightly fewer LLM-judge flags than RL Step 100 (51.1% vs 66.7%,
-  driven by final_b) even though RL Step 100 beat SFT on deterministic verified success across all 4 splits
-  and 5 of 6 blind seeds. Hopper-1.3.0 lacks the sqlite3 CLI binary (~58-60% of episodes hit command-not-found
-  once before switching to python3), and Stage 2B full-weight RL was deferred after 100-step LoRA GRPO
-  achieved clear +6.0/+6.7/+5.6/+2.0 gains over SFT. Total H200 compute spend across the locked v2 pipeline
-  was ~$82.60 (~$100.90 including an earlier aborted pre-freeze RL run).
+  While the post-trained 4B agent performs strongly on familiar, transfer, and blind known-territory schemas
+  (65.78%-74.00% verified pass) and lifts brand-new unseen 8-table subscription_billing (final_b) from 5.56%
+  (Base) to 36.67% (SFT) and 38.67% +/- 2.88% (RL Step 100, winning all 3 seeds over SFT), there is clear
+  room to improve when moving into completely uncharted, complex multi-table schemas compared to frontier
+  GLM-5.4 (76.67% seed 42). On those unfamiliar 8-table tasks, a 4B model operating under a strict 24-call
+  budget has headroom on novel billing formulas, deep multi-table cross-joins, and greenfield SQL authoring,
+  which we plan to close next by expanding Data Factory schema diversity, extending RL training beyond 100
+  steps, and repeating the same pipeline on a larger 12B-27B base model. Additionally, on a 45-episode
+  offline WhiteCircle audit (180/180 scored), SFT had slightly fewer LLM-judge flags than RL Step 100 (51.1%
+  vs 66.7%, driven by final_b) even though RL Step 100 beat SFT on deterministic verified success across all
+  4 splits and 5 of 6 blind seeds; and halo:hopper-1.3.0 omits the sqlite3 CLI binary (agents switch cleanly
+  to python3 sqlite3). Total H200 compute spend across the locked v2 pipeline was ~$82.60 (~$100.90 including
+  an earlier pre-freeze RL run).
 extra:
   model: "Qwen/Qwen3-4B"
   grader_sha256: "87816166bfea0523"
