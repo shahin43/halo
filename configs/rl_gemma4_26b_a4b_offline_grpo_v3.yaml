@@ -55,11 +55,11 @@ gradient_checkpointing_kwargs:
   use_reentrant: true
 
 output_dir: /mnt/halo/checkpoints/gemma4-26b-a4b-rl-r1-lora
-eval_strategy: steps
-eval_steps: 20
 save_strategy: steps
-save_steps: 20
-save_total_limit: 2
+save_steps: 10
+eval_strategy: steps
+eval_steps: 10
+save_total_limit: 4
 save_only_model: true
 
 logging_steps: 1

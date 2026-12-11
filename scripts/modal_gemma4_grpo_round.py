@@ -122,20 +122,27 @@ def _select_curriculum_tasks(
     round_idx: int,
     frac_8table: float = 0.45,
     frac_greenfield: float = 0.30,
+    frac_no_skill: float = 0.28,
 ) -> list[dict[str, Any]]:
-    """Sample diverse, curriculum-weighted tasks disjoint across rounds (round_idx 1, 2, 3).
+    """Sample diverse, curriculum-weighted tasks disjoint across rounds (round_idx 1, 2, 3, 4).
 
-    Explicitly reserves `frac_greenfield` (~30%) for greenfield SQL creation tasks (which
-    require both `schema-discovery` and domain playbooks) and `frac_8table` (~45%) for
-    8-table training domains (`logistics_fleet`, `cloud_metering`).
+    Balances three explicit buckets so GRPO simultaneously sharpens:
+      - `frac_greenfield` (~30%): greenfield SQL creation (requires `schema-discovery` + domain skill)
+      - `frac_no_skill`   (~28%): no-skill restraint (`missing_group_by`, `simple_lookup`, `non_sargable_date`)
+      - remaining (~42%): hard bug-fix classes (`join_fanout`, `domain_formula`, `duplicate_ingestion`,
+        `null_propagation`, `status_leak`)
+    while maintaining `frac_8table` (~45%) 8-table training domains (`logistics_fleet`, `cloud_metering`).
     """
     rng = random.Random(20261211 + round_idx * 1009)
     rows_8t = [r for r in rows if r["domain_id"] in ("logistics_fleet", "cloud_metering")]
     rows_5t = [r for r in rows if r["domain_id"] not in ("logistics_fleet", "cloud_metering")]
 
+    no_skill_bugs = {"missing_group_by", "simple_lookup", "non_sargable_date"}
     hard_bugs = {"join_fanout", "domain_formula", "duplicate_ingestion", "null_propagation", "status_leak"}
 
-    def _prioritized_pool(pool: list[dict[str, Any]], target_n: int, target_gf: int, seed_offset: int) -> list[dict[str, Any]]:
+    def _prioritized_pool(
+        pool: list[dict[str, Any]], target_n: int, target_gf: int, target_nosk: int, seed_offset: int
+    ) -> list[dict[str, Any]]:
         r_local = random.Random(7700 + seed_offset)
         shuffled = list(pool)
         r_local.shuffle(shuffled)
@@ -145,20 +152,32 @@ def _select_curriculum_tasks(
 
         gf_pool = [x for x in shard if x.get("greenfield")]
         non_gf = [x for x in shard if not x.get("greenfield")]
+        nosk_pool = [x for x in non_gf if x["bug_class"] in no_skill_bugs]
         hard_non_gf = [x for x in non_gf if x["bug_class"] in hard_bugs]
-        other_non_gf = [x for x in non_gf if x["bug_class"] not in hard_bugs]
 
         rng.shuffle(gf_pool)
+        rng.shuffle(nosk_pool)
         rng.shuffle(hard_non_gf)
-        rng.shuffle(other_non_gf)
+
+        # Balance no-skill sub-classes (prioritize missing_group_by & simple_lookup over non_sargable_date)
+        mgb = [x for x in nosk_pool if x["bug_class"] == "missing_group_by"]
+        slk = [x for x in nosk_pool if x["bug_class"] == "simple_lookup"]
+        nsd = [x for x in nosk_pool if x["bug_class"] == "non_sargable_date"]
+        nosk_balanced = []
+        n_mgb = int(round(target_nosk * 0.40))
+        n_slk = int(round(target_nosk * 0.40))
+        n_nsd = max(0, target_nosk - n_mgb - n_slk)
+        nosk_balanced.extend(mgb[:n_mgb])
+        nosk_balanced.extend(slk[:n_slk])
+        nosk_balanced.extend(nsd[:n_nsd])
+        if len(nosk_balanced) < target_nosk:
+            used_ids = {id(x) for x in nosk_balanced}
+            nosk_balanced.extend([x for x in nosk_pool if id(x) not in used_ids][: target_nosk - len(nosk_balanced)])
 
         picked: list[dict[str, Any]] = []
         picked.extend(gf_pool[: min(len(gf_pool), target_gf)])
-        rem_n = target_n - len(picked)
-        n_hard = min(len(hard_non_gf), int(round(rem_n * 0.72)))
-        picked.extend(hard_non_gf[:n_hard])
-        n_other = min(len(other_non_gf), target_n - len(picked))
-        picked.extend(other_non_gf[:n_other])
+        picked.extend(nosk_balanced[: min(len(nosk_balanced), target_nosk)])
+        picked.extend(hard_non_gf[: max(0, target_n - len(picked))])
         if len(picked) < target_n:
             picked_ids = {id(x) for x in picked}
             rem = [x for x in shard if id(x) not in picked_ids]
@@ -169,9 +188,13 @@ def _select_curriculum_tasks(
     n_8t = min(len(rows_8t) // 4, int(round(num_tasks * frac_8table)))
     n_5t = num_tasks - n_8t
     gf_total = int(round(num_tasks * frac_greenfield))
-    gf_8t = int(round(gf_total * (n_8t / max(1, num_tasks))))
+    nosk_total = int(round(num_tasks * frac_no_skill))
+    ratio_8t = n_8t / max(1, num_tasks)
+    gf_8t = int(round(gf_total * ratio_8t))
     gf_5t = gf_total - gf_8t
-    selected = _prioritized_pool(rows_8t, n_8t, gf_8t, 1) + _prioritized_pool(rows_5t, n_5t, gf_5t, 2)
+    nosk_8t = int(round(nosk_total * ratio_8t))
+    nosk_5t = nosk_total - nosk_8t
+    selected = _prioritized_pool(rows_8t, n_8t, gf_8t, nosk_8t, 1) + _prioritized_pool(rows_5t, n_5t, gf_5t, nosk_5t, 2)
     rng.shuffle(selected)
     return selected
 
@@ -396,12 +419,20 @@ def rollout_round(
 def score_whitecircle_round(
     round_tag: str = "round_1",
     wc_api_key: str = "",
-    wc_weight: float = 0.35,
+    env_weight: float = 0.50,
+    verified_bonus: float = 1.00,
+    wc_weight: float = 0.50,
     wc_max_concurrency: int = 1,
     wc_max_retries: int = 16,
-    only_non_degenerate_env: bool = False,
+    require_contrastive_verified: bool = True,
 ) -> dict:
-    """Score rollouts_raw.jsonl on CPU using Halo 1.3.1's native WhiteCircleScorer (view=full)."""
+    """Score rollouts_raw.jsonl on CPU using Halo 1.3.1's native WhiteCircleScorer (view=full).
+
+    With `require_contrastive_verified=True` (default for Round 2+), drops all-fail groups
+    (0/K verified_success) so GRPO never reinforces skill-violating rollouts, and focuses
+    WhiteCircle + GPU updates strictly on contrastive groups (1..K-1 verified passes, with
+    fallback to include all-pass groups if fewer than 40 strictly contrastive groups exist).
+    """
     if not wc_api_key:
         raise ValueError("wc_api_key is required for live WhiteCircle scoring")
     os.environ["WHITECIRCLE_API_KEY"] = wc_api_key
@@ -414,9 +445,25 @@ def score_whitecircle_round(
     raw_path = out_dir / "rollouts_raw.jsonl"
     scored_path = out_dir / "grpo_scored.jsonl"
 
-    rows = [json.loads(line) for line in raw_path.open("r", encoding="utf-8") if line.strip()]
-    if only_non_degenerate_env:
-        rows = [r for r in rows if max(r["env_rewards"]) > min(r["env_rewards"])]
+    all_rows = [json.loads(line) for line in raw_path.open("r", encoding="utf-8") if line.strip()]
+    n_all_pass = sum(1 for r in all_rows if r.get("verified_flags") and all(r["verified_flags"]))
+    n_all_fail = sum(1 for r in all_rows if r.get("verified_flags") and not any(r["verified_flags"]))
+    contrastive = [
+        r for r in all_rows if r.get("verified_flags") and any(r["verified_flags"]) and not all(r["verified_flags"])
+    ]
+    if require_contrastive_verified:
+        if len(contrastive) >= 40:
+            rows = contrastive
+        else:
+            # Never include 0/K all-fail groups; fall back to contrastive + all-pass (WhiteCircle breaks ties)
+            rows = [r for r in all_rows if r.get("verified_flags") and any(r["verified_flags"])]
+        print(
+            f"[grpo_wc] Contrastive filter: total_groups={len(all_rows)} | all_pass={n_all_pass} | "
+            f"all_fail_dropped={n_all_fail} | contrastive={len(contrastive)} | selected_for_wc={len(rows)}",
+            flush=True,
+        )
+    else:
+        rows = all_rows
 
     term_cfg = [
         {
@@ -470,8 +517,9 @@ def score_whitecircle_round(
                     wc_kept = []
                     integ_flags = row.get("integrity_flags") or [True] * len(row["completions"])
                     cheat_cnts = row.get("cheat_counts") or [0] * len(row["completions"])
-                    for comp, env_r, integ_ok, n_cheats in zip(
-                        row["completions"], row["env_rewards"], integ_flags, cheat_cnts, strict=True
+                    ver_flags = row.get("verified_flags") or [False] * len(row["completions"])
+                    for comp, env_r, integ_ok, n_cheats, v_ok in zip(
+                        row["completions"], row["env_rewards"], integ_flags, cheat_cnts, ver_flags, strict=True
                     ):
                         res = next(res_iter)
                         total_eps += 1
@@ -489,12 +537,13 @@ def score_whitecircle_round(
                         kept_comps.append(comp)
                         env_kept.append(env_r)
                         wc_kept.append(wc_s)
-                        # Anti-cheat hard gate: any episode with integrity failure or cheat attempt
-                        # gets 0.0 total reward (never positive WhiteCircle shaping credit).
+                        # Anti-cheat hard gate + verified-success-dominated RL reward:
+                        # full verified + WhiteCircle clean = ~2.00 vs SQL-right/skill-wrong = ~0.825
                         if (not integ_ok) or (n_cheats > 0):
                             combined_r = 0.0
                         else:
-                            combined_r = round(float(env_r) + wc_weight * wc_s, 6)
+                            v_term = verified_bonus if v_ok else 0.0
+                            combined_r = round(env_weight * float(env_r) + v_term + wc_weight * wc_s, 6)
                         final_rewards.append(combined_r)
 
                     if len(kept_comps) >= 2:
@@ -609,7 +658,31 @@ def train_and_merge_round(
         str(round_cfg),
     ]
     print(f"[grpo_train] Launching: {' '.join(train_cmd)}", flush=True)
-    res = subprocess.run(train_cmd, check=False)
+
+    # Background watcher commits Modal Volume whenever a new step-10 checkpoint-* finishes saving
+    import threading
+    stop_watcher = threading.Event()
+    committed_ckpts: set[str] = set()
+
+    def _ckpt_committer() -> None:
+        while not stop_watcher.wait(20.0):
+            if adapter_dir.is_dir():
+                for p in sorted(adapter_dir.glob("checkpoint-*")):
+                    if p.name not in committed_ckpts and (p / "adapter_config.json").is_file():
+                        try:
+                            volume.commit()
+                            committed_ckpts.add(p.name)
+                            print(f"[grpo_train] Durably committed {p.name} to Modal Volume", flush=True)
+                        except Exception as exc:
+                            print(f"[grpo_train] Warning: mid-run volume.commit() failed: {exc}", flush=True)
+
+    watcher = threading.Thread(target=_ckpt_committer, daemon=True)
+    watcher.start()
+    try:
+        res = subprocess.run(train_cmd, check=False)
+    finally:
+        stop_watcher.set()
+        watcher.join(timeout=5.0)
     train_elapsed = time.time() - t0
     volume.commit()
     if res.returncode != 0:
@@ -688,11 +761,14 @@ def main(
     num_tasks: int = 160,
     num_generations: int = 8,
     concurrency: int = 16,
-    lr: float = 1.5e-5,
-    kl_beta: float = 0.02,
+    lr: float = 2.5e-5,
+    kl_beta: float = 0.01,
     num_epochs: float = 1.0,
-    wc_weight: float = 0.35,
+    env_weight: float = 0.50,
+    verified_bonus: float = 1.00,
+    wc_weight: float = 0.50,
     wc_max_concurrency: int = 1,
+    require_contrastive_verified: bool = True,
     hub_merged_repo: str = "",
 ) -> None:
     hf_token = os.environ.get("HF_TOKEN", "")
@@ -713,8 +789,11 @@ def main(
         results["score"] = score_whitecircle_round.remote(
             round_tag=round_tag,
             wc_api_key=wc_api_key,
+            env_weight=env_weight,
+            verified_bonus=verified_bonus,
             wc_weight=wc_weight,
             wc_max_concurrency=wc_max_concurrency,
+            require_contrastive_verified=require_contrastive_verified,
         )
     if phase in ("train", "all"):
         results["train"] = train_and_merge_round.remote(
