@@ -131,6 +131,8 @@ def run_eval(
         _wait_for_health("http://127.0.0.1:8000/health", timeout_s=600, proc=proc)
         print(f"[modal_gemma4_eval] vLLM startup took {time.time() - t0:.1f}s", flush=True)
 
+        episodes_path = out_dir / "episodes.jsonl"
+        summary_path = out_dir / "summary.json"
         eval_cmd = [
             sys.executable,
             "-m",
@@ -155,8 +157,12 @@ def run_eval(
             str(max_tool_calls),
             "--enable-thinking",
             "true" if enable_thinking else "false",
-            "--output-dir",
-            str(out_dir),
+            "--output",
+            str(episodes_path),
+            "--summary-out",
+            str(summary_path),
+            "--report_to",
+            "none",
         ]
         if max_examples > 0:
             eval_cmd.extend(["--max-examples", str(max_examples)])
@@ -169,7 +175,6 @@ def run_eval(
         elapsed = time.time() - t_eval
         print(f"[modal_gemma4_eval] Eval exited {res.returncode} in {elapsed:.1f}s", flush=True)
 
-        summary_path = out_dir / "summary.json"
         summary = json.loads(summary_path.read_text()) if summary_path.is_file() else {}
         volume.commit()
         if res.returncode != 0:
