@@ -1,0 +1,70 @@
+# Stage 2 (v3): Iterative On-Policy Multi-Turn GRPO (DAPO + Live WhiteCircle)
+# Attention LoRA (r=32) on Gemma-4-26B-A4B-it with assistant-only tool-output masking,
+# chunked 262k-vocab log-probs, and live adapter-disabled k3 KL regularization.
+
+model_name_or_path: /mnt/halo/checkpoints/gemma4-26b-a4b-sft-v3-merged
+attn_implementation: sdpa
+moe_balancing: none
+expert_parallel_size: 1
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.05
+lora_target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+chat_template: /root/project/configs/gemma4_thinking_sft.jinja
+force_chat_template: true
+tools_field: tools
+pad_token: "<pad>"
+
+dataset:
+  - /mnt/halo/grpo/round_1/grpo_scored.jsonl
+test_size: 0.05
+generate_eval_examples: false
+
+loss_type: dapo
+advantage_method: z_norm
+policy_gradient_formulation: prob_weighted
+best_completion_emphasis: 1.5
+drop_degenerate_groups: true
+kl_beta: 0.02
+initial_min_log_prob: -0.5
+min_log_prob: -3.0
+use_chunked_grpo_logprobs: true
+
+max_prompt_length: 2560
+max_completion_length: 14336
+
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 16
+num_train_epochs: 1.0
+learning_rate: 1.5e-5
+weight_decay: 0.01
+lr_scheduler_type: cosine
+warmup_steps: 5
+max_grad_norm: 1.0
+bf16: true
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+
+output_dir: /mnt/halo/checkpoints/gemma4-26b-a4b-rl-r1-lora
+eval_strategy: steps
+eval_steps: 20
+save_strategy: steps
+save_steps: 20
+save_total_limit: 2
+save_only_model: true
+
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+remove_unused_columns: false
+dataloader_drop_last: true

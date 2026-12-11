@@ -148,6 +148,91 @@ def run_sft_and_merge(
     }
 
 
+def _resolve_adapter_dir(root: Path) -> Path:
+    if (root / "adapter_config.json").is_file():
+        return root
+    # Pick highest-step checkpoint-* that holds adapter_config.json
+    cands = []
+    for p in root.iterdir():
+        if p.is_dir() and (p / "adapter_config.json").is_file():
+            step = int(p.name.split("-")[-1]) if p.name.startswith("checkpoint-") and p.name.split("-")[-1].isdigit() else -1
+            cands.append((step, p.name, p))
+    if not cands:
+        contents = [p.name for p in root.iterdir()] if root.exists() else []
+        raise FileNotFoundError(f"No adapter_config.json found under {root} (contents={contents})")
+    cands.sort()
+    return cands[-1][2]
+
+
+@app.function(
+    image=sft_image,
+    cpu=8.0,
+    memory=32768,
+    volumes={"/mnt/halo": volume},
+    timeout=2 * 3600,
+)
+def merge_only(
+    hf_token: str = "",
+    adapter_root: str = "/mnt/halo/checkpoints/gemma4-26b-a4b-sft-lora-v3",
+    merged_dir_str: str = "/mnt/halo/checkpoints/gemma4-26b-a4b-sft-v3-merged",
+    hub_merged_repo: str = "Shahin43/gemma4-26b-a4b-pi-warehouse-sft-v3",
+    push_merged: bool = True,
+) -> dict:
+    from huggingface_hub import HfApi, hf_hub_download
+
+    if hf_token:
+        os.environ["HF_TOKEN"] = hf_token
+
+    adapter_dir = _resolve_adapter_dir(Path(adapter_root))
+    merged_dir = Path(merged_dir_str)
+    print(f"[modal_gemma4_sft] Resolved adapter_dir={adapter_dir}", flush=True)
+
+    os.chdir("/workspace")
+    t_m = time.time()
+    merge_cmd = [
+        sys.executable,
+        "scripts/after_training/merge_peft_adapters.py",
+        f"--adapter_dir={adapter_dir}",
+        f"--output_dir={merged_dir}",
+        "--streaming",
+    ]
+    print(f"[modal_gemma4_sft] Streaming CPU merge: {' '.join(merge_cmd)}", flush=True)
+    res_m = subprocess.run(merge_cmd, check=False)
+    merge_elapsed = time.time() - t_m
+    if res_m.returncode != 0:
+        raise RuntimeError(f"Merge failed with exit code {res_m.returncode}")
+
+    stock_tpl = Path(
+        hf_hub_download(
+            repo_id="google/gemma-4-26B-A4B-it",
+            filename="chat_template.jinja",
+            token=hf_token or None,
+        )
+    )
+    shutil.copy2(stock_tpl, merged_dir / "chat_template.jinja")
+    volume.commit()
+    print(f"[modal_gemma4_sft] Merge finished & committed in {merge_elapsed:.1f}s -> {merged_dir}", flush=True)
+
+    if push_merged and hf_token and hub_merged_repo:
+        t_p = time.time()
+        api = HfApi(token=hf_token)
+        api.create_repo(repo_id=hub_merged_repo, repo_type="model", private=True, exist_ok=True)
+        api.upload_folder(
+            folder_path=str(merged_dir),
+            repo_id=hub_merged_repo,
+            repo_type="model",
+            commit_message="Upload Stage 1 merged Gemma-4-26B-A4B SFT v3 checkpoint",
+        )
+        print(f"[modal_gemma4_sft] Pushed merged checkpoint to private {hub_merged_repo} in {time.time() - t_p:.1f}s", flush=True)
+
+    return {
+        "adapter_dir": str(adapter_dir),
+        "merged_dir": str(merged_dir),
+        "merge_elapsed_s": round(merge_elapsed, 1),
+        "hub_merged_repo": hub_merged_repo if push_merged else None,
+    }
+
+
 @app.local_entrypoint()
 def main(
     dataset_repo: str = "Shahin43/pi-warehouse-rca-data-v3",
@@ -155,16 +240,24 @@ def main(
     num_epochs: int = 2,
     lr: float = 1e-4,
     push_merged: bool = True,
+    only_merge: bool = False,
 ) -> None:
     import json
 
     hf_token = os.environ.get("HF_TOKEN", "")
-    res = run_sft_and_merge.remote(
-        hf_token=hf_token,
-        dataset_repo=dataset_repo,
-        hub_merged_repo=hub_merged_repo,
-        num_epochs=num_epochs,
-        lr=lr,
-        push_merged=push_merged,
-    )
+    if only_merge:
+        res = merge_only.remote(
+            hf_token=hf_token,
+            hub_merged_repo=hub_merged_repo,
+            push_merged=push_merged,
+        )
+    else:
+        res = run_sft_and_merge.remote(
+            hf_token=hf_token,
+            dataset_repo=dataset_repo,
+            hub_merged_repo=hub_merged_repo,
+            num_epochs=num_epochs,
+            lr=lr,
+            push_merged=push_merged,
+        )
     print(json.dumps(res, indent=2))
