@@ -32,9 +32,9 @@ advantage_method: z_norm
 policy_gradient_formulation: prob_weighted
 best_completion_emphasis: 1.5
 drop_degenerate_groups: true
-kl_beta: 0.02
+kl_beta: 0.05
 initial_min_log_prob: -0.5
-min_log_prob: -3.0
+min_log_prob: -1.5
 use_chunked_grpo_logprobs: true
 
 max_prompt_length: 2560
@@ -44,11 +44,11 @@ per_device_train_batch_size: 1
 per_device_eval_batch_size: 1
 gradient_accumulation_steps: 16
 num_train_epochs: 1.0
-learning_rate: 1.5e-5
+learning_rate: 1.2e-5
 weight_decay: 0.01
 lr_scheduler_type: cosine
 warmup_steps: 5
-max_grad_norm: 1.0
+max_grad_norm: 0.5
 bf16: true
 gradient_checkpointing: true
 gradient_checkpointing_kwargs:
@@ -59,7 +59,7 @@ save_strategy: steps
 save_steps: 10
 eval_strategy: steps
 eval_steps: 10
-save_total_limit: 4
+save_total_limit: 10
 save_only_model: true
 
 logging_steps: 1
