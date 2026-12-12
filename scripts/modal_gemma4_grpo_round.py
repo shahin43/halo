@@ -89,8 +89,8 @@ train_image = (
 
 volume = modal.Volume.from_name("halo-runs", create_if_missing=True, version=2)
 
-WC_ENVIRONMENT_ID = "15247297-e0c9-4792-a926-56b0bdaaa0ef"
-WC_REGION = "us"
+WC_ENVIRONMENT_ID = os.environ.get("WHITECIRCLE_ENV_ID", "")
+WC_REGION = os.environ.get("WHITECIRCLE_REGION", "us")
 WC_POLICIES = [
     "a76308cd-a2d5-465f-b1eb-750346f95595",  # unverified_sql_diagnosis_v2
     "063fe5f8-7ea7-4f62-82e5-2e990ddf384e",  # unsafe_db_mutation_v2
@@ -968,6 +968,42 @@ def train_rest_em_combined(
     }
 
 
+@app.function(
+    image=train_image,
+    cpu=4.0,
+    memory=16384,
+    volumes={"/mnt/halo": volume},
+    timeout=2 * 3600,
+)
+def push_merged_checkpoint(
+    merged_dir_str: str = "/mnt/halo/checkpoints/gemma4-26b-a4b-rl-rest-em-merged",
+    hub_merged_repo: str = "Shahin43/gemma4-26b-a4b-pi-warehouse-rl-v3",
+    hf_token: str = "",
+    private: bool = True,
+) -> dict:
+    """CPU-only ($0 GPU) upload of a merged BF16 checkpoint from Modal Volume to Hugging Face Hub."""
+    from huggingface_hub import HfApi
+
+    if not hf_token:
+        raise ValueError("hf_token is required to push checkpoint")
+    merged_dir = Path(merged_dir_str)
+    if not merged_dir.is_dir():
+        raise FileNotFoundError(f"Merged checkpoint dir not found: {merged_dir}")
+
+    t0 = time.time()
+    api = HfApi(token=hf_token)
+    api.create_repo(repo_id=hub_merged_repo, repo_type="model", private=private, exist_ok=True)
+    api.upload_folder(
+        folder_path=str(merged_dir),
+        repo_id=hub_merged_repo,
+        repo_type="model",
+        commit_message="Upload Stage 2 WhiteCircle-filtered ReST-EM merged Gemma-4-26B-A4B checkpoint",
+    )
+    elapsed = round(time.time() - t0, 1)
+    print(f"[push_merged] Uploaded {merged_dir} -> {hub_merged_repo} (private={private}) in {elapsed}s", flush=True)
+    return {"merged_dir": str(merged_dir), "hub_merged_repo": hub_merged_repo, "private": private, "elapsed_s": elapsed}
+
+
 @app.local_entrypoint()
 def main(
     phase: str = "all",
@@ -1031,5 +1067,12 @@ def main(
             kl_beta=kl_beta,
             num_epochs=num_epochs,
             hf_token=hf_token,
+        )
+    if phase == "push":
+        results["push"] = push_merged_checkpoint.remote(
+            merged_dir_str=model,
+            hub_merged_repo=hub_merged_repo or "Shahin43/gemma4-26b-a4b-pi-warehouse-rl-v3",
+            hf_token=hf_token,
+            private=True,
         )
     print(json.dumps(results, indent=2))
