@@ -17,6 +17,7 @@ Why this exists:
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -193,6 +194,8 @@ class MultiTurnOfflineGRPOTrainer(OfflineGRPOTrainer):
         input_ids, attention_mask, logits_to_keep, vision_inputs = self._joined_rows(inputs)
         loss_mask = inputs.get("loss_mask", inputs["completion_attention_mask"])
         advantages = inputs["advantage"]
+        if os.environ.get("HALO_POSITIVE_ONLY_ADVANTAGES", "0") == "1":
+            advantages = torch.clamp(advantages, min=0.0)
         logps = self._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep, vision_inputs)
 
         ref_logps = None

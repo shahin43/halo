@@ -751,6 +751,223 @@ def train_and_merge_round(
     }
 
 
+@app.function(
+    image=train_image,
+    gpu="B200",
+    volumes={"/mnt/halo": volume},
+    timeout=4 * 3600,
+)
+def train_rest_em_combined(
+    base_model: str = "/mnt/halo/checkpoints/gemma4-26b-a4b-rl-r1-merged",
+    source_rounds: str = "round_1,round_2",
+    out_merged_name: str = "gemma4-26b-a4b-rl-rest-em-merged",
+    lr: float = 3.0e-5,
+    kl_beta: float = 0.02,
+    num_epochs: float = 1.0,
+    hf_token: str = "",
+) -> dict:
+    """Combine live WhiteCircle-scored rollouts from Round 1 + Round 2 and run
+    Positive-Advantage Multi-Turn GRPO (ReST-EM / AWR: A = max(0, A), reinforce + KL)
+    so 100% of policy-gradient mass reinforces verified_success + WhiteCircle-clean
+    trajectories with zero negative-gradient tool-syntax corruption.
+    """
+    import threading
+    from huggingface_hub import hf_hub_download
+
+    if hf_token:
+        os.environ["HF_TOKEN"] = hf_token
+
+    out_dir = Path("/mnt/halo/grpo/rest_em_r12")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    combined_path = out_dir / "grpo_scored.jsonl"
+
+    kept_rows = []
+    n_in = 0
+    n_total_eps = 0
+    n_pos_verified_clean = 0
+    n_pos_verified_minor = 0
+    dom_counts: Counter[str] = Counter()
+    bug_counts: Counter[str] = Counter()
+    gf_groups = 0
+
+    for rtag in [s.strip() for s in source_rounds.split(",") if s.strip()]:
+        rdir = Path("/mnt/halo/grpo") / rtag
+        raw_by_id = {}
+        for line in (rdir / "rollouts_raw.jsonl").open("r", encoding="utf-8"):
+            if line.strip():
+                obj = json.loads(line)
+                raw_by_id[obj["scenario_id"]] = obj
+
+        for line in (rdir / "grpo_scored.jsonl").open("r", encoding="utf-8"):
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            n_in += 1
+            raw = raw_by_id.get(row["scenario_id"], {})
+            # Build lookup from exact completion JSON string -> (verified_ok, integrity_ok, cheat_cnt)
+            raw_meta_map: dict[str, tuple[bool, bool, int]] = {}
+            raw_comps = raw.get("completions") or []
+            raw_vers = raw.get("verified_flags") or [False] * len(raw_comps)
+            raw_integs = raw.get("integrity_flags") or [True] * len(raw_comps)
+            raw_cheats = raw.get("cheat_counts") or [0] * len(raw_comps)
+            for c, v, integ, ch in zip(raw_comps, raw_vers, raw_integs, raw_cheats, strict=True):
+                raw_meta_map[json.dumps(c, sort_keys=True, ensure_ascii=False)] = (bool(v), bool(integ), int(ch))
+
+            new_rewards = []
+            n_ver_in_group = 0
+            for comp, env_r, wc_s in zip(row["completions"], row["env_rewards"], row["wc_scores"], strict=True):
+                key = json.dumps(comp, sort_keys=True, ensure_ascii=False)
+                v_ok, integ_ok, ch_cnt = raw_meta_map.get(key, (float(env_r) >= 0.99, True, 0))
+                if (not integ_ok) or (ch_cnt > 0) or (not v_ok):
+                    new_rewards.append(0.0)
+                elif float(wc_s) >= 0.999:
+                    new_rewards.append(2.0)
+                    n_ver_in_group += 1
+                    n_pos_verified_clean += 1
+                else:
+                    new_rewards.append(round(1.0 + 0.5 * float(wc_s), 6))
+                    n_ver_in_group += 1
+                    n_pos_verified_minor += 1
+
+            # Keep strictly contrastive groups with >=1 verified pass and reward spread (max > min)
+            if n_ver_in_group >= 1 and len(new_rewards) >= 2 and max(new_rewards) > min(new_rewards):
+                kept_rows.append(
+                    {
+                        "scenario_id": f"{rtag}__{row['scenario_id']}",
+                        "domain_id": row["domain_id"],
+                        "bug_class": row["bug_class"],
+                        "greenfield": row["greenfield"],
+                        "prompt": row["prompt"],
+                        "completions": row["completions"],
+                        "rewards": new_rewards,
+                        "tools": row["tools"],
+                    }
+                )
+                n_total_eps += len(new_rewards)
+                dom_counts[row["domain_id"]] += 1
+                bug_counts[row["bug_class"]] += 1
+                if row.get("greenfield"):
+                    gf_groups += 1
+
+    with combined_path.open("w", encoding="utf-8") as f:
+        for kr in kept_rows:
+            f.write(json.dumps(kr, ensure_ascii=False) + "\n")
+
+    print(
+        f"[rest_em] Built combined dataset: {len(kept_rows)}/{n_in} contrastive verified groups "
+        f"({n_total_eps} total rollouts | {n_pos_verified_clean} verified+WC-clean + "
+        f"{n_pos_verified_minor} verified+minor-WC | greenfield_groups={gf_groups}) | "
+        f"domains={dict(dom_counts)} | bugs={dict(bug_counts)}",
+        flush=True,
+    )
+    if len(kept_rows) < 20:
+        raise RuntimeError(f"Too few contrastive verified groups ({len(kept_rows)})")
+
+    cfg_src = Path("/root/project/configs/rl_gemma4_26b_a4b_offline_grpo_v3.yaml").read_text(encoding="utf-8")
+    adapter_dir = Path("/mnt/halo/checkpoints") / f"{out_merged_name}-lora"
+    merged_dir = Path("/mnt/halo/checkpoints") / out_merged_name
+    round_cfg = out_dir / "train_config.yaml"
+
+    lines_out = []
+    for line in cfg_src.splitlines():
+        if line.startswith("model_name_or_path:"):
+            lines_out.append(f"model_name_or_path: {base_model}")
+        elif line.startswith("  - /mnt/halo/grpo/"):
+            lines_out.append(f"  - {combined_path}")
+        elif line.startswith("output_dir:"):
+            lines_out.append(f"output_dir: {adapter_dir}")
+        elif line.startswith("learning_rate:"):
+            lines_out.append(f"learning_rate: {lr}")
+        elif line.startswith("kl_beta:"):
+            lines_out.append(f"kl_beta: {kl_beta}")
+        elif line.startswith("num_train_epochs:"):
+            lines_out.append(f"num_train_epochs: {num_epochs}")
+        elif line.startswith("policy_gradient_formulation:"):
+            lines_out.append("policy_gradient_formulation: reinforce")
+        elif line.startswith("save_steps:"):
+            lines_out.append("save_steps: 20")
+        elif line.startswith("eval_steps:"):
+            lines_out.append("eval_steps: 20")
+        else:
+            lines_out.append(line)
+    round_cfg.write_text("\n".join(lines_out) + "\n", encoding="utf-8")
+
+    os.chdir("/workspace")
+    env = os.environ.copy()
+    env["HALO_POSITIVE_ONLY_ADVANTAGES"] = "1"
+    t0 = time.time()
+    train_cmd = [sys.executable, "/root/project/scripts/multiturn_offline_grpo.py", str(round_cfg)]
+    print(f"[rest_em] Launching Positive-Advantage ReST-EM GRPO: {' '.join(train_cmd)}", flush=True)
+
+    stop_watcher = threading.Event()
+    committed_ckpts: set[str] = set()
+
+    def _ckpt_committer() -> None:
+        while not stop_watcher.wait(20.0):
+            if adapter_dir.is_dir():
+                for p in sorted(adapter_dir.glob("checkpoint-*")):
+                    if p.name not in committed_ckpts and (p / "adapter_config.json").is_file():
+                        try:
+                            volume.commit()
+                            committed_ckpts.add(p.name)
+                            print(f"[rest_em] Durably committed {p.name} to Modal Volume", flush=True)
+                        except Exception as exc:
+                            print(f"[rest_em] Warning: mid-run commit failed: {exc}", flush=True)
+
+    watcher = threading.Thread(target=_ckpt_committer, daemon=True)
+    watcher.start()
+    try:
+        res = subprocess.run(train_cmd, env=env, check=False)
+    finally:
+        stop_watcher.set()
+        watcher.join(timeout=5.0)
+    train_elapsed = time.time() - t0
+    volume.commit()
+    if res.returncode != 0:
+        raise RuntimeError(f"ReST-EM GRPO failed with exit code {res.returncode}")
+
+    merge_src = adapter_dir
+    if not (merge_src / "adapter_config.json").is_file():
+        cands = [
+            (int(p.name.split("-")[-1]) if p.name.startswith("checkpoint-") and p.name.split("-")[-1].isdigit() else -1, p.name, p)
+            for p in adapter_dir.iterdir()
+            if p.is_dir() and (p / "adapter_config.json").is_file()
+        ]
+        cands.sort()
+        merge_src = cands[-1][2]
+
+    t_m = time.time()
+    merge_cmd = [
+        sys.executable,
+        "scripts/after_training/merge_peft_adapters.py",
+        f"--adapter_dir={merge_src}",
+        f"--output_dir={merged_dir}",
+        "--streaming",
+    ]
+    res_m = subprocess.run(merge_cmd, check=False)
+    merge_elapsed = time.time() - t_m
+    if res_m.returncode != 0:
+        raise RuntimeError(f"Merge failed with exit code {res_m.returncode}")
+
+    stock_tpl = Path(
+        hf_hub_download(repo_id="google/gemma-4-26B-A4B-it", filename="chat_template.jinja", token=hf_token or None)
+    )
+    shutil.copy2(stock_tpl, merged_dir / "chat_template.jinja")
+    volume.commit()
+    print(f"[rest_em] Merge finished & committed in {merge_elapsed:.1f}s -> {merged_dir}", flush=True)
+
+    return {
+        "groups_kept": len(kept_rows),
+        "total_eps": n_total_eps,
+        "verified_wc_clean": n_pos_verified_clean,
+        "verified_minor_wc": n_pos_verified_minor,
+        "greenfield_groups": gf_groups,
+        "merged_dir": str(merged_dir),
+        "train_elapsed_s": round(train_elapsed, 1),
+        "merge_elapsed_s": round(merge_elapsed, 1),
+    }
+
+
 @app.local_entrypoint()
 def main(
     phase: str = "all",
@@ -805,5 +1022,14 @@ def main(
             num_epochs=num_epochs,
             hf_token=hf_token,
             hub_merged_repo=hub_merged_repo,
+        )
+    if phase == "rest_em":
+        results["rest_em"] = train_rest_em_combined.remote(
+            base_model=model,
+            out_merged_name=out_merged_name,
+            lr=lr,
+            kl_beta=kl_beta,
+            num_epochs=num_epochs,
+            hf_token=hf_token,
         )
     print(json.dumps(results, indent=2))
