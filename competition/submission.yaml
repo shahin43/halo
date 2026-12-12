@@ -71,6 +71,8 @@ result:
   points:
     - {label: "Blind A (final_a, 450 eps, 3 seeds, unseen pharmacy+industrial)", baseline: 43.56, value: 74.89}
     - {label: "Blind B (final_b, 450 eps, 3 seeds, unseen 8-table subscription_billing)", baseline: 57.11, value: 74.44}
+    - {label: "Blind A+B Combined (900 eps, 3 seeds; edges GLM-5.4 74.00%)", baseline: 50.33, value: 74.67}
+    - {label: "Blind SQL Bug-Fixing (684 eps; beats GLM-5.4 80.7%, 88.6% on 8-table)", baseline: 57.89, value: 85.82}
     - {label: "Validation (val, 300 eps, 3 seen schemas)", baseline: 45.00, value: 76.33}
     - {label: "Transfer Check (dev_transfer, 180 eps, 3 seeds, unseen pharmacy)", baseline: 38.33, value: 73.33}
     - {label: "4-Split Macro Average (1,380 eps/model)", baseline: 46.00, value: 74.75}

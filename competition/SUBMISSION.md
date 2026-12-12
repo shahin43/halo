@@ -26,7 +26,11 @@ Headline blind 3-seed `final_a` (`450` episodes: unseen `pharmacy` + `industrial
 - `blind final_b` (450 eps, 3 seeds, unseen 8-table `subscription_billing`): `57.11% +/- 1.13%` (Base) -> `72.89% +/- 1.13%` (SFT) -> **`74.44% +/- 0.63%`** (RL ReST-EM; **`+35.77 pts`** over Part 1 Qwen3-4B RL `38.67%`, `87.0%` on bug-fix/lookup, `92.9%` query pass)
 - `val` (300 eps, 3 seen schemas): `45.00%` (Base) -> `72.33%` (SFT) -> **`76.33%`** (RL ReST-EM; `+4.00 pts` vs SFT, `96.0%` query pass, `33.3%` greenfield vs `2.6%` Base)
 - `dev_transfer` (180 eps, 3 seeds, unseen `pharmacy`): `38.33% +/- 2.36%` (Base) -> `71.67% +/- 1.36%` (SFT) -> **`73.33% +/- 1.36%`** (RL ReST-EM; `66.7%` zero-shot on held-out bug classes, `44.4%` greenfield vs `0.0%` Base)
-- `4-split macro average` (1,380 eps/model): `46.00%` (Base) -> `72.56%` (SFT) -> **`74.75%`** (RL ReST-EM, while cutting average episode tokens by ~37% from `108.6k` to `68.0k`)
+- `4-split macro average` (1,380 eps/model): `46.00%` (Base) -> `72.56%` (SFT) -> **`74.75%`** (RL, while cutting average episode tokens by ~37% from `108.6k` to `68.0k`)
+- `By SQL task type (Blind A + B combined, 900 eps)`:
+  - Fixing user-reported SQL bugs (`684` eps): `57.9%` (Base) -> **`85.8%`** (RL; **`88.6%`** on unseen 8-table Blind B, beating `GLM-5.4` `80.7%` and matching `GPT-6.2-sol` `88.9%` on 8-table repair)
+  - Triaging & read-only lookup (`90` eps): `56.7%` (Base) -> **`66.7%`** (RL; `100%` clean SQL, `75.6%` on 8-table Blind B vs `GLM-5.4` `66.7%`)
+  - Writing greenfield SQL from scratch (`126` eps): `4.8%` (Base) -> `7.9%` (SFT) -> **`19.8%`** (RL; `2.5x` SFT, `35.2%` on Blind A, `82.5%` raw dual-DB SQL pass)
 - `Frontier comparisons (same frozen grader 87816166bfea0523)`: Across combined blind splits (`final_a` + `final_b`), our 4B-active Gemma 4 RL checkpoint reaches **`74.67%`** (`672/900`), edging open-weight frontier **`zai-org/GLM-5.4`** (`74.00%`, `222/300`: `71.33%` on `final_a`, `76.67%` on `final_b`, `9.7` calls, `44.8k` tok), while trailing proprietary frontier **`openai/gpt-6.2-sol`** (`88.33%` on matched `n=60` slices per split, `8.65` calls, `0.19` tool errors, `34.4k` tok).
 
 ## How to reproduce
