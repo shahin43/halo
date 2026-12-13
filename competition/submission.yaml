@@ -16,26 +16,31 @@ partner_tracks:
   - firecrawl
   - lovable
 
-title: "Building a Domain-Specific Custom Data Agent on Gemma-4-26B-A4B (Part 2: Closing the 8-Table Generalization Gap)"
+title: "Building a Domain-Specific Custom Data Agent on Gemma 4 26B-A4B (Part 2: Closing the Complex Unseen Schema Gap)"
 
 description: >-
-  Part 2 of our in-house Data Agent post-training series, scaling our custom Pi harness
-  (read, write, edit, bash + .pi/skills/ playbooks) and Layer 1 Data Factory to
-  google/gemma-4-26B-A4B-it (26B MoE, 4B active) on Halo 1.3.1 and Modal 1x B200.
-  We expanded the training-only Data Factory with two brand-new 8-table schemas
-  (logistics_fleet and cloud_metering, strictly isolated in pi_warehouse_rca_v3_domains/
-  so the frozen v2 dual-DB grader stays untouched at code_sha256 87816166bfea0523),
-  assembled 1,286 verifier-screened multi-teacher SFT traces and 3,200 RL practice tasks
-  (Shahin43/pi-warehouse-rca-data-v3), ran Stage 1 Attention LoRA SFT + streaming BF16
-  merge, and ran Stage 2 Iterative On-Policy WhiteCircle-Guided Multi-Turn GRPO with
-  assistant-only tool-output masking (2,417 live rollouts scored by 5 live WhiteCircle
-  view: full policies across Rounds 1 and 2) followed by WhiteCircle-filtered
-  Positive-Advantage ReST-EM GRPO to eliminate multi-turn negative-gradient tool-syntax
-  drift. Across 1,380 locked eval episodes per stage, Gemma-4-26B-A4B climbs from 43.56%
-  to 74.89% on blind final_a (+31.33 pts vs Base; +9.11 pts vs Part 1 Qwen3-4B RL),
-  closes blind 8-table final_b from 38.67% (Qwen3-4B RL) and 57.11% (Base) to 74.44%
-  (+/- 0.63%), reaches 76.33% on val and 73.33% on unseen dev_transfer, and cuts average
-  episode token spend by ~37%.
+  Part 2 of our in-house Data Agent series, built inside our custom Pi harness
+  (read, write, edit, bash + .pi/skills/ playbooks) on Halo 1.3.1 and Modal 1x B200.
+  In Part 1, a compact Qwen3-4B base reached 74.0% on familiar schemas and 65.8% on
+  unseen known-territory domains (final_a), but dropped to 38.7% on unseen 8-table
+  billing schemas (final_b). In Part 2, we kept the same 4B active parameters per token
+  by stepping up to google/gemma-4-26B-A4B-it (26B MoE, 4B active) and reused our
+  Layer 1 Data Factory hydrated with two new training-only 8-table schemas
+  (logistics_fleet and cloud_metering, strictly isolated outside the frozen dual-DB
+  grader at code_sha256 87816166bfea0523 so all four eval splits stay byte-identical
+  to Part 1). Using 1,286 verifier-screened multi-teacher traces and 3,200 RL practice
+  tasks (Shahin43/pi-warehouse-rca-data-v3), we ran Stage 1 Fine-Tuning (Attention LoRA
+  SFT + streaming BF16 merge) and Stage 2 Live WhiteCircle-Guided Filtered GRPO
+  (2,417 live rollouts scored across 5 live WhiteCircle view: full integrity policies
+  on low-cost CPU containers so zero GPU time sits idle, followed by assistant-masked
+  positive-filtered GRPO updates) in ~4-6 hours of GPU time (~$35-$40 total compute).
+  Across 1,380 locked eval episodes per stage, Gemma 4 RL climbs from 43.6% to 74.9%
+  on blind final_a (+31.3 pts vs Base, +9.1 pts vs Part 1 Qwen3-4B RL), closes unseen
+  8-table final_b from 38.7% (Part 1) and 57.1% (Base) to 74.4% (+35.8 pts vs Part 1),
+  reaches 74.7% across combined blind splits (edging open frontier GLM-5.4 at 74.0%),
+  hits 85.8% on unseen SQL bug-fixing (88.6% on 8-table schemas, beating GLM-5.4 80.7%
+  and matching GPT-6.2-sol 88.9%), lifts greenfield SQL 2.5x over SFT, and cuts average
+  episode token spend by 37% vs Base.
 
 base_commit: "f46dfdbb0bd1217101ed308fd449485d0602d01e"
 
@@ -110,7 +115,7 @@ finetune:
     - "baseten: zai-org/GLM-5.4"
   eval_command: "python3 scripts/eval_submission_gemma4.py --model Shahin43/gemma4-26b-a4b-pi-warehouse-rl-v3 --split final_a --seeds 42,43,44 --report_to=none"
   eval_data: "Shahin43/pi-warehouse-rca-data-v3"
-  post: ""
+  post: "https://x.com/shahin43/status/2132105761044177348"
 
 # ------------------------------------------------------------------------------------------------------------
 # 6. Best-use tracks                                                               (anything in partner_tracks)
@@ -120,47 +125,60 @@ partner:
   used: >-
     Modal (1x NVIDIA B200 GPU containers + persistent Volume v2 halo-runs + CPU-only
     streaming BF16 merge & WhiteCircle scoring containers running official Halo 1.3.1
-    blackwell and vllm images with zero wasted GPU idle time), WhiteCircle (5 custom
-    live view: full policies warehouse_integrity_v2 via Halo 1.3.1 WhiteCircleScorer
-    scoring 2,417 live multi-turn RL rollouts across Rounds 1 and 2), Baseten (hosted
-    DeepSeek-V4.1-Flash and zai-org/GLM-5.4 for multi-teacher v3 8-table trace synthesis
-    and blind frontier benchmarking), OpenRouter (hosted qwen/qwen4-35b-a3b for 8-table
-    trace synthesis plus frontier openai/gpt-6.2-sol blind benchmarking), Firecrawl (27 public
-    warehouse/analytics incident write-ups grounding complaint styles), and Lovable
-    (interactive verification portal).
-  url: "https://huggingface.co/spaces/Shahin43/pi-warehouse-rca-gemma4"
+    blackwell and vllm images with zero wasted GPU idle time, ~$35-$40 total compute),
+    WhiteCircle (5 custom live view: full policies warehouse_integrity_v2 via Halo 1.3.1
+    WhiteCircleScorer scoring 2,417 live multi-turn RL rollouts across Rounds 1 and 2),
+    Baseten (hosted DeepSeek-V4.1-Flash and zai-org/GLM-5.4 for multi-teacher 8-table
+    trace synthesis and locked frontier benchmarking), OpenRouter (hosted
+    qwen/qwen4-35b-a3b for 8-table trace synthesis plus locked openai/gpt-6.2-sol
+    frontier benchmarking), Firecrawl (27 public warehouse and analytics incident
+    write-ups grounding Layer 1 stakeholder complaint styles), and Lovable (built and
+    published the interactive verification and case-study web app at
+    https://shahin43-data-agent.lovable.app/ for exploring benchmark progressions,
+    dual-DB verification results, and the Part 1 to Part 2 Data Agent story).
+  url: "https://shahin43-data-agent.lovable.app/"
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
 # 7. Which submission is judged, and the rest                                                   (every track)
 # ------------------------------------------------------------------------------------------------------------
 
-final_review: false
-trajectories: []
+final_review: true
+trajectories:
+  - "trajectories.tar.gz"
 builds_on:
   - "https://huggingface.co/google/gemma-4-26B-A4B-it"
   - "https://huggingface.co/spaces/Shahin43/pi-warehouse-rca-v2"
+  - "https://huggingface.co/datasets/Shahin43/pi-warehouse-rca-data-v2"
+  - "https://huggingface.co/Shahin43/qwen3-4b-pi-warehouse-rl-lora-merged-v2"
 writeup: "https://huggingface.co/spaces/Shahin43/pi-warehouse-rca-gemma4"
 artifacts: []
-agents: []
+agents:
+  - {name: "Pi", model: "gemini-4-neon-high"}
+  - {name: "Pi", model: "gemini-4-hydrogen-tiered-high"}
+  - {name: "Pi", model: "openai/gpt-6.2-sol"}
 notes: >-
-  Built as Part 2 of our custom Pi coding harness + SQLite Data Agent post-training work
-  (continuing from our Track 1 Qwen3-4B submission on branch work, which remains untouched).
-  All training-only 8-table domains (logistics_fleet, cloud_metering) live strictly outside
-  pi_warehouse_rca_v2/ inside pi_warehouse_rca_v3_domains/, preserving the exact frozen
-  dual-DB grader fingerprint (code_sha256: 87816166bfea0523) and byte-identical evaluation
-  splits across Part 1 and Part 2. Decoupled Modal 3-phase architecture runs B200 live
-  rollouts, CPU-only live WhiteCircle view: full scoring ($0 GPU spend during API pacing),
-  and B200 assistant-masked multi-turn GRPO + streaming BF16 merge.
+  Built as Part 2 of our Domain-Specific Custom Data Agent series inside the custom Pi
+  harness (continuing from our Track 1 Qwen3-4B submission on branch work, which remains
+  untouched). Both new 8-table training schemas (logistics_fleet, cloud_metering) live
+  strictly outside pi_warehouse_rca_v2/ inside pi_warehouse_rca_v3_domains/, preserving
+  the exact frozen dual-DB grader (code_sha256: 87816166bfea0523) and byte-identical
+  evaluation splits across Part 1 and Part 2. Decoupled Modal containers split B200 live
+  rollouts, low-cost CPU live WhiteCircle policy scoring ($0 GPU cost during API pacing),
+  and B200 assistant-masked Filtered GRPO + CPU streaming BF16 merges (~$35-$40 total
+  compute). Verified end-to-end in a zero-token, zero-pip-install clean-room Modal B200
+  smoke test against the public Hugging Face model and dataset.
 limitations: >-
-  While Stage 2 RL lifts all four splits over both Base and Stage 1 SFT and closes the
-  blind 8-table gap to 74.44% (+/- 0.63%, 87.0% on bug-fix/lookup tasks), greenfield SQL
-  authoring on completely unseen 8-table schemas (final_b greenfield: 8.3% vs 35.2% on
-  final_a and 44.4% on dev_transfer) and held-out cross_table_reconciliation (37.8%) still
-  have clear room to climb with additional greenfield RL rounds and broader training schema
-  coverage. We also documented an empirical multi-turn offline-GRPO failure mode in Round 2b:
-  unclipped negative advantages across 5k-token tool trajectories degraded shared tool-call
-  syntax (tool errors 1.37 -> 5.03, val 47.3%), which motivated our WhiteCircle-filtered
-  Positive-Advantage ReST-EM GRPO stage (0 syntax drift, 4/4 split wins over SFT).
+  While Stage 2 Filtered GRPO beats both Base and SFT on all four locked splits and
+  reaches 85.8% on unseen SQL bug-fixing (88.6% on 8-table Blind B, 87.0% across bug-fix
+  and lookup combined), writing greenfield SQL from scratch on completely unfamiliar
+  8-table schemas (final_b greenfield: 8.3% full pass despite 76.4% dual-DB SQL pass,
+  vs 35.2% on final_a and 44.4% on dev_transfer) and held-out cross_table_reconciliation
+  (37.8%) still have clear room to grow with dedicated greenfield RL rounds and broader
+  schema coverage. In our RL ablations, unclipped negative updates across long multi-turn
+  tool trajectories degraded tool-call syntax (tool errors 1.37 -> 5.03, val 47.3%), which
+  we resolved via WhiteCircle-filtered positive-only GRPO updates (0 syntax drift, 4/4
+  split wins over SFT). Next phase focuses on quantized local/private deployment (FP8/4-bit)
+  and extending the reusable Data Factory beyond SQL into broader enterprise data-ops.
 extra:
   model: "google/gemma-4-26B-A4B-it"
